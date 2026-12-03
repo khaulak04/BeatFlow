@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@color/surface"
+    android:padding="12dp"
+    android:layout_margin="6dp">
+
+    <!-- Album Artwork -->
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/albumArtwork"
+        android:layout_width="match_parent"
+        android:layout_height="140dp"
+        android:background="@color/primary_dark"
+        android:src="@android:drawable/ic_media_play"
+        android:scaleType="centerInside"
+        android:padding="35dp"
+        app:tint="@color/text_primary"
+        android:contentDescription="Album artwork" />
+
+    <!-- Album Name -->
+    <TextView
+        android:id="@+id/albumName"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="Album Name"
+        android:textColor="@color/text_primary"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        android:maxLines="1"
+        android:ellipsize="end" />
+
+    <!-- Number of Songs -->
+    <TextView
+        android:id="@+id/albumSongCount"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="0 songs"
+        android:textColor="@color/text_secondary"
+        android:textSize="13sp" />
+
+</LinearLayout>
