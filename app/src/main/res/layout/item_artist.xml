@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:background="@color/surface"
+    android:padding="12dp"
+    android:minHeight="76dp">
+
+    <!-- Artist Icon -->
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/artistIcon"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:background="@color/primary_dark"
+        android:src="@android:drawable/ic_menu_myplaces"
+        android:padding="12dp"
+        android:scaleType="centerInside"
+        app:tint="@color/text_primary"
+        android:contentDescription="Artist icon" />
+
+    <!-- Artist Information -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:layout_marginStart="14dp"
+        android:orientation="vertical">
+
+        <!-- Artist Name -->
+        <TextView
+            android:id="@+id/itemArtistTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/text_primary"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end"
+            tools:text="Artist Name" />
+
+        <!-- Total Songs -->
+        <TextView
+            android:id="@+id/artistSongCount"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp"
+            tools:text="0 songs" />
+
+    </LinearLayout>
+
+    <!-- Navigation Arrow -->
+    <TextView
+        android:layout_width="24dp"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:text="›"
+        android:textColor="@color/text_secondary"
+        android:textSize="28sp" />
+
+</LinearLayout>
