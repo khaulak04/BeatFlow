@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/playerRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/background"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <!-- Player Header -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/btnClosePlayer"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@android:drawable/arrow_down_float"
+                app:tint="@color/text_primary"
+                android:contentDescription="Close player" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="NOW PLAYING"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:letterSpacing="0.15"
+                android:textStyle="bold" />
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/btnSongInfo"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@android:drawable/ic_menu_info_details"
+                app:tint="@color/text_primary"
+                android:contentDescription="Song information" />
+
+        </LinearLayout>
+
+        <!-- Album Artwork -->
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/playerArtwork"
+            android:layout_width="match_parent"
+            android:layout_height="280dp"
+            android:layout_marginTop="24dp"
+            android:background="@color/primary_dark"
+            android:src="@android:drawable/ic_media_play"
+            android:scaleType="fitCenter"
+            android:padding="85dp"
+            app:tint="@color/text_primary"
+            android:contentDescription="Album artwork" />
+
+        <!-- Song Information -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/playerSongTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Song Title"
+                    android:textColor="@color/text_primary"
+                    android:textSize="24sp"
+                    android:textStyle="bold"
+                    android:maxLines="2"
+                    android:ellipsize="end" />
+
+                <TextView
+                    android:id="@+id/playerArtistName"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Artist Name"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="16sp"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+
+            </LinearLayout>
+
+            <!-- Favorite Button -->
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/btnPlayerFavorite"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_favorite_border"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:contentDescription="Add to favorites" />
+
+        </LinearLayout>
+
+        <!-- Playback Progress -->
+        <SeekBar
+            android:id="@+id/playerSeekBar"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="20dp"
+            android:max="100"
+            android:progress="0"
+            android:progressTint="@color/primary"
+            android:thumbTint="@color/primary"
+            android:contentDescription="Playback progress" />
+
+        <!-- Playback Time -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/playerCurrentTime"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="00:00"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/playerTotalTime"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="00:00"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+
+        </LinearLayout>
+
+        <!-- Main Playback Controls -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <!-- Shuffle -->
+            <Button
+                android:id="@+id/btnShuffle"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:backgroundTint="@color/surface"
+                android:text="Shuffle"
+                android:textColor="@color/text_secondary"
+                android:textSize="9sp"
+                android:padding="0dp" />
+
+            <!-- Previous -->
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/btnPlayerPrevious"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@android:drawable/ic_media_previous"
+                app:tint="@color/text_primary"
+                android:contentDescription="Previous song" />
+
+            <!-- Play/Pause -->
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/btnPlayerPlayPause"
+                android:layout_width="0dp"
+                android:layout_height="68dp"
+                android:layout_weight="1.4"
+                android:background="@color/primary"
+                android:src="@android:drawable/ic_media_play"
+                android:scaleType="centerInside"
+                android:padding="16dp"
+                app:tint="@color/text_primary"
+                android:contentDescription="Play or pause" />
+
+            <!-- Next -->
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/btnPlayerNext"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@android:drawable/ic_media_next"
+                app:tint="@color/text_primary"
+                android:contentDescription="Next song" />
+
+            <!-- Repeat -->
+            <Button
+                android:id="@+id/btnRepeat"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:backgroundTint="@color/surface"
+                android:text="Repeat"
+                android:textColor="@color/text_secondary"
+                android:textSize="9sp"
+                android:padding="0dp" />
+
+        </LinearLayout>
+
+        <!-- Additional Player Controls -->
+        <Button
+            android:id="@+id/btnSleepTimer"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="28dp"
+            android:backgroundTint="@color/surface"
+            android:text="Sleep Timer"
+            android:textColor="@color/text_primary"
+            android:textAllCaps="false"
+            android:textSize="14sp" />
+
+    </LinearLayout>
+
+</ScrollView>
