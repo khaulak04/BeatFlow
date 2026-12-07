@@ -1,9 +1,24 @@
 package com.beatflow.musicplayer;
 
 import android.Manifest;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.os.IBinder;
+import android.graphics.Bitmap;
+import android.widget.ImageView;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.SeekBar;
+import android.app.Dialog;
+import android.view.Window;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
@@ -21,6 +36,7 @@ import android.widget.Button;
 import android.widget.Filter;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AlertDialog;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
@@ -39,7 +55,27 @@ public class MainActivity extends AppCompatActivity {
     private static final int MUSIC_PERMISSION_CODE = 101;
 
     private MusicRepository musicRepository;
-    private MusicPlayerManager musicPlayerManager;
+    private MusicService musicService;
+    private boolean serviceBound;
+    private boolean libraryLoaded;
+    private final ServiceConnection serviceConnection = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+            if (!serviceBound) return;
+            musicService = ((MusicService.MusicBinder) binder).getService();
+            if (libraryLoaded) musicService.setSongList(songList);
+            refreshPlayer();
+        }
+        @Override public void onServiceDisconnected(ComponentName name) {
+            musicService = null;
+            refreshPlayer();
+        }
+    };
+    private FavoritesManager favoritesManager;
+    private ArtworkManager artworkManager;
+    private final ExecutorService artworkExecutor = Executors.newSingleThreadExecutor();
+    private Future<?> artworkTask;
+    private long artworkGeneration;
+    private String artworkKey;
 
     // Complete music library
     private ArrayList<Song> songList = new ArrayList<>();
@@ -89,7 +125,15 @@ public class MainActivity extends AppCompatActivity {
     private ImageButton btnPlayPause;
     private ImageButton btnNext;
 
-    private int currentSongIndex = -1;
+    private Dialog playerDialog;
+    private final Handler playerHandler = new Handler(Looper.getMainLooper());
+    private boolean seeking;
+    private final Runnable playerTicker = new Runnable() {
+        @Override public void run() {
+            refreshPlayer();
+            playerHandler.postDelayed(this, 500);
+        }
+    };
 
     // Current library view
     private enum LibraryView {
@@ -97,7 +141,8 @@ public class MainActivity extends AppCompatActivity {
         ALBUMS,
         ALBUM_SONGS,
         ARTISTS,
-        ARTIST_SONGS
+        ARTIST_SONGS,
+        FAVORITES
     }
 
     private LibraryView currentView = LibraryView.SONGS;
@@ -170,15 +215,25 @@ public class MainActivity extends AppCompatActivity {
         btnPlayPause = findViewById(R.id.btnPlayPause);
         btnNext = findViewById(R.id.btnNext);
 
-        // Initialize repository and player
+        // Initialize repository and UI helpers
         musicRepository = new MusicRepository(this);
-        musicPlayerManager = new MusicPlayerManager(this);
+        favoritesManager = new FavoritesManager(this);
+        artworkManager = new ArtworkManager(this);
 
         // Initialize song adapter
         songAdapter = new SongAdapter(
                 this, displayedSongs);
 
         musicListView.setAdapter(songAdapter);
+
+        // Refresh the Favorites view whenever a heart is toggled.
+        songAdapter.setOnFavoriteChangedListener((song, isFavorite) -> {
+            if (currentView == LibraryView.FAVORITES) {
+                searchBar.dismissDropDown();
+                setupSearchSuggestions();
+                filterLibrary(searchBar.getText().toString());
+            }
+        });
 
         // Initialize album adapter
         albumAdapter = new AlbumAdapter(
@@ -239,6 +294,10 @@ public class MainActivity extends AppCompatActivity {
         btnNext.setOnClickListener(
                 v -> playNextSong());
 
+        findViewById(R.id.miniPlayer).setOnClickListener(v -> openPlayer());
+        songTitle.setOnClickListener(v -> openPlayer());
+        artistName.setOnClickListener(v -> openPlayer());
+
         // Initialize smart search
         setupSearch();
 
@@ -258,13 +317,7 @@ public class MainActivity extends AppCompatActivity {
 
         btnArtists.setOnClickListener(v -> showArtists());
 
-        btnFavorites.setOnClickListener(v -> {
-
-            Toast.makeText(
-                    this,
-                    "Favorites feature coming soon",
-                    Toast.LENGTH_SHORT).show();
-        });
+        btnFavorites.setOnClickListener(v -> showFavorites());
     }
 
     // Display complete music library
@@ -337,6 +390,17 @@ public class MainActivity extends AppCompatActivity {
         resetSearch();
     }
 
+    // Display saved favorite songs
+    private void showFavorites() {
+        currentView = LibraryView.FAVORITES;
+        selectedAlbum = null;
+        selectedArtist = null;
+        libraryHeading.setText("Favorites");
+        searchBar.setHint("Search favorites");
+        updateNavigationButtons();
+        resetSearch();
+    }
+
     // Highlight selected navigation button
     private void updateNavigationButtons() {
 
@@ -367,7 +431,8 @@ public class MainActivity extends AppCompatActivity {
 
         btnFavorites.setBackgroundTintList(
                 android.content.res.ColorStateList.valueOf(
-                        normalColor));
+                        currentView == LibraryView.FAVORITES
+                                ? selectedColor : normalColor));
     }
 
     // Reset search when switching library views
@@ -570,6 +635,17 @@ public class MainActivity extends AppCompatActivity {
 
     // Get songs belonging to current library view
     private ArrayList<Song> getCurrentSongs() {
+
+        if (currentView == LibraryView.FAVORITES) {
+            java.util.Set<String> favoriteIds = favoritesManager.getFavorites();
+            ArrayList<Song> favoriteSongs = new ArrayList<>();
+            for (Song song : songList) {
+                if (favoriteIds.contains(String.valueOf(song.getId()))) {
+                    favoriteSongs.add(song);
+                }
+            }
+            return favoriteSongs;
+        }
 
         if (currentView == LibraryView.ALBUM_SONGS
                 && selectedAlbum != null) {
@@ -842,10 +918,15 @@ public class MainActivity extends AppCompatActivity {
 
             emptyMessage.setVisibility(View.VISIBLE);
 
-            emptyMessage.setText(
-                    sourceSongs.isEmpty()
-                            ? "No songs found"
-                            : "No matching songs found");
+            if (currentView == LibraryView.FAVORITES) {
+                emptyMessage.setText(sourceSongs.isEmpty()
+                        ? "No favorites yet. Tap a heart to add songs."
+                        : "No matching favorites found");
+            } else {
+                emptyMessage.setText(sourceSongs.isEmpty()
+                        ? "No songs found"
+                        : "No matching songs found");
+            }
 
         } else {
 
@@ -923,6 +1004,8 @@ public class MainActivity extends AppCompatActivity {
         try {
 
             songList = musicRepository.getAllSongs();
+            libraryLoaded = true;
+            if (musicService != null) musicService.setSongList(songList);
 
             // Group songs into albums
             buildAlbums();
@@ -949,125 +1032,295 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    // Play selected song
+    private boolean requireService() {
+        if (musicService != null) return true;
+        Toast.makeText(this, "Music service is connecting", Toast.LENGTH_SHORT).show();
+        return false;
+    }
+
     private void playSongAt(int position) {
-
-        if (position < 0 || position >= songList.size()) {
-
-            return;
+        if (position < 0 || position >= songList.size() || !requireService()) return;
+        if (!musicService.playSongAt(position)) {
+            Toast.makeText(this, "Unable to play song", Toast.LENGTH_SHORT).show();
         }
-
-        Song selectedSong = songList.get(position);
-
-        if (musicPlayerManager.playSong(selectedSong)) {
-
-            currentSongIndex = position;
-
-            songTitle.setText(selectedSong.getTitle());
-
-            artistName.setText(getArtistName(selectedSong));
-
-            btnPlayPause.setImageResource(
-                    android.R.drawable.ic_media_pause);
-
-            // Automatically play next song
-            musicPlayerManager.setOnCompletionListener(
-                    mp -> playNextSong());
-
-        } else {
-
-            currentSongIndex = -1;
-
-            songTitle.setText("Now Playing");
-
-            artistName.setText("Select a song");
-
-            btnPlayPause.setImageResource(
-                    android.R.drawable.ic_media_play);
-
-            Toast.makeText(
-                    this,
-                    "Unable to play song",
-                    Toast.LENGTH_SHORT).show();
-        }
+        refreshPlayer();
     }
 
-    // Pause or resume playback
     private void togglePlayback() {
-
-        if (songList.isEmpty()) {
-
-            return;
-        }
-
-        if (currentSongIndex == -1) {
-
-            playSongAt(0);
-
-            return;
-        }
-
-        if (musicPlayerManager.isPlaying()) {
-
-            musicPlayerManager.pause();
-
-            btnPlayPause.setImageResource(
-                    android.R.drawable.ic_media_play);
-
-        } else {
-
-            musicPlayerManager.resume();
-
-            btnPlayPause.setImageResource(
-                    android.R.drawable.ic_media_pause);
-        }
+        if (!requireService()) return;
+        musicService.togglePlayback();
+        refreshPlayer();
     }
 
-    // Play next song
     private void playNextSong() {
-
-        if (songList.isEmpty()) {
-
-            return;
-        }
-
-        int nextIndex =
-                (currentSongIndex + 1) % songList.size();
-
-        playSongAt(nextIndex);
+        if (!requireService()) return;
+        musicService.playNextSong();
+        refreshPlayer();
     }
 
-    // Play previous song
+    private void updatePlaybackModes() {
+        if (playerDialog == null) return;
+        boolean shuffleEnabled = musicService != null && musicService.isShuffleEnabled();
+        MusicService.RepeatMode repeatMode = musicService == null ? MusicService.RepeatMode.OFF : musicService.getRepeatMode();
+        Button shuffle = playerDialog.findViewById(R.id.btnShuffle);
+        Button repeat = playerDialog.findViewById(R.id.btnRepeat);
+        int active = ContextCompat.getColor(this, R.color.primary);
+        int inactive = ContextCompat.getColor(this, R.color.surface);
+        shuffle.setBackgroundTintList(android.content.res.ColorStateList.valueOf(shuffleEnabled ? active : inactive));
+        repeat.setBackgroundTintList(android.content.res.ColorStateList.valueOf(repeatMode != MusicService.RepeatMode.OFF ? active : inactive));
+        shuffle.setTextColor(ContextCompat.getColor(this, shuffleEnabled ? R.color.text_primary : R.color.text_secondary));
+        repeat.setTextColor(ContextCompat.getColor(this, repeatMode != MusicService.RepeatMode.OFF ? R.color.text_primary : R.color.text_secondary));
+        shuffle.setContentDescription(shuffleEnabled ? "Shuffle on" : "Shuffle off");
+        repeat.setText(repeatMode == MusicService.RepeatMode.ONE ? "Repeat 1" : "Repeat");
+        repeat.setContentDescription("Repeat " + repeatMode.name().toLowerCase(Locale.ROOT));
+    }
+
     private void playPreviousSong() {
-
-        if (songList.isEmpty()) {
-
-            return;
-        }
-
-        if (currentSongIndex == -1) {
-
-            playSongAt(songList.size() - 1);
-
-            return;
-        }
-
-        int previousIndex =
-                (currentSongIndex - 1 + songList.size())
-                        % songList.size();
-
-        playSongAt(previousIndex);
+        if (!requireService()) return;
+        musicService.playPreviousSong();
+        refreshPlayer();
     }
 
-    // Release resources
+    // Open a full-screen dialog controlled by MusicService.
+    private void openPlayer() {
+        if (musicService == null || musicService.getCurrentSong() == null) {
+            Toast.makeText(this, "Select a song first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (playerDialog != null && playerDialog.isShowing()) return;
+        hideKeyboard();
+        Dialog dialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(R.layout.activity_player);
+        playerDialog = dialog;
+        seeking = false;
+        dialog.findViewById(R.id.btnClosePlayer).setOnClickListener(v -> dialog.dismiss());
+        dialog.findViewById(R.id.btnPlayerPrevious).setOnClickListener(v -> { playPreviousSong(); refreshPlayer(); });
+        dialog.findViewById(R.id.btnPlayerNext).setOnClickListener(v -> { playNextSong(); refreshPlayer(); });
+        dialog.findViewById(R.id.btnPlayerPlayPause).setOnClickListener(v -> { togglePlayback(); refreshPlayer(); });
+        dialog.findViewById(R.id.btnPlayerFavorite).setOnClickListener(v -> {
+            Song song = musicService == null ? null : musicService.getCurrentSong();
+            if (song == null) return;
+            favoritesManager.toggleFavorite(song.getId());
+            if (currentView == LibraryView.FAVORITES) {
+                setupSearchSuggestions();
+                filterLibrary(searchBar.getText().toString());
+            } else {
+                songAdapter.notifyDataSetChanged();
+            }
+            refreshPlayer();
+        });
+        SeekBar seekBar = dialog.findViewById(R.id.playerSeekBar);
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onStartTrackingTouch(SeekBar bar) { seeking = true; }
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser) {
+                    TextView time = dialog.findViewById(R.id.playerCurrentTime);
+                    time.setText(formatPlayerTime(progress));
+                    if (!seeking && musicService != null && musicService.getCurrentSong() != null) musicService.seekTo(progress);
+                }
+            }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                if (musicService != null && musicService.getCurrentSong() != null) {
+                    musicService.seekTo(Math.min(bar.getProgress(), musicService.getDuration()));
+                }
+                seeking = false;
+                refreshPlayer();
+            }
+        });
+        dialog.findViewById(R.id.btnShuffle).setOnClickListener(v -> {
+            if (!requireService()) return;
+            boolean shuffleEnabled = musicService.toggleShuffle();
+            updatePlaybackModes();
+            Toast.makeText(this, shuffleEnabled ? "Shuffle on" : "Shuffle off", Toast.LENGTH_SHORT).show();
+        });
+        dialog.findViewById(R.id.btnRepeat).setOnClickListener(v -> {
+            if (!requireService()) return;
+            MusicService.RepeatMode repeatMode = musicService.toggleRepeat();
+            updatePlaybackModes();
+            Toast.makeText(this, "Repeat " + repeatMode.name().toLowerCase(Locale.ROOT), Toast.LENGTH_SHORT).show();
+        });
+        updatePlaybackModes();
+        dialog.findViewById(R.id.btnSleepTimer).setOnClickListener(v -> showSleepTimer());
+        dialog.findViewById(R.id.btnSongInfo).setOnClickListener(v -> showSongInfo());
+        dialog.setOnDismissListener(d -> {
+            cancelArtworkRequest();
+            playerDialog = null;
+            seeking = false;
+        });
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+        refreshPlayer();
+
+    }
+
+    // Display metadata for the currently selected song.
+    private void showSongInfo() {
+        Song song = musicService == null ? null : musicService.getCurrentSong();
+        if (song == null) {
+            Toast.makeText(this, "Select a song first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        SongInfoManager manager = new SongInfoManager(this);
+        new AlertDialog.Builder(this)
+                .setTitle("Song Information")
+                .setMessage(manager.getSongInfo(song))
+                .setPositiveButton("Close", null)
+                .show();
+    }
+
+    private void showSleepTimer() {
+        if (!requireService()) return;
+        final int[] minutes = {5, 10, 15, 30, 45, 60};
+        String[] options = {"5 minutes", "10 minutes", "15 minutes",
+                "30 minutes", "45 minutes", "60 minutes"};
+        final int[] selected = {3};
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle("Sleep Timer")
+                .setSingleChoiceItems(options, selected[0], (dialog, which) -> selected[0] = which)
+                .setPositiveButton("Start Timer", (dialog, which) -> {
+                    if (!requireService()) return;
+                    musicService.startSleepTimer(minutes[selected[0]]);
+                    updateSleepTimerButton();
+                })
+                .setNegativeButton("Close", null);
+        if (musicService != null && musicService.isSleepTimerRunning()) {
+            builder.setNeutralButton("Cancel Timer", (dialog, which) -> {
+                if (musicService != null) musicService.cancelSleepTimer();
+                updateSleepTimerButton();
+            });
+        }
+        builder.show();
+    }
+
+    private void updateSleepTimerButton() {
+        if (playerDialog == null) return;
+        Button button = playerDialog.findViewById(R.id.btnSleepTimer);
+        button.setText(musicService != null && musicService.isSleepTimerRunning()
+                ? "Sleep Timer: " + musicService.getSleepTimerFormattedTime()
+                : "Sleep Timer");
+    }
+
+    private void refreshPlayer() {
+        Song currentSong = musicService == null ? null : musicService.getCurrentSong();
+        boolean active = musicService != null && musicService.isPlaying();
+        songTitle.setText(currentSong == null ? "Now Playing" : currentSong.getTitle());
+        artistName.setText(currentSong == null ? "Select a song" : getArtistName(currentSong));
+        btnPlayPause.setImageResource(active ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play);
+        btnPlayPause.setContentDescription(active ? "Pause" : "Play");
+        if (playerDialog == null) return;
+        updatePlaybackModes();
+        updateSleepTimerButton();
+        Song song = musicService == null ? null : musicService.getCurrentSong();
+        updatePlayerArtwork(song);
+        TextView title = playerDialog.findViewById(R.id.playerSongTitle);
+        TextView artist = playerDialog.findViewById(R.id.playerArtistName);
+        TextView elapsed = playerDialog.findViewById(R.id.playerCurrentTime);
+        TextView total = playerDialog.findViewById(R.id.playerTotalTime);
+        SeekBar bar = playerDialog.findViewById(R.id.playerSeekBar);
+        ImageButton play = playerDialog.findViewById(R.id.btnPlayerPlayPause);
+        ImageButton heart = playerDialog.findViewById(R.id.btnPlayerFavorite);
+        title.setText(song == null ? "No song selected" : song.getTitle());
+        artist.setText(song == null ? "Select a song" : getArtistName(song));
+        boolean playing = musicService != null && musicService.isPlaying();
+        play.setImageResource(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play);
+        play.setContentDescription(playing ? "Pause" : "Play");
+        boolean favorite = song != null && favoritesManager.isFavorite(song.getId());
+        heart.setEnabled(song != null);
+        heart.setImageResource(favorite ? R.drawable.ic_favorite_filled : R.drawable.ic_favorite_border);
+        heart.setContentDescription(favorite ? "Remove from favorites" : "Add to favorites");
+        int duration = song == null ? 0 : Math.max(0, musicService.getDuration());
+        bar.setEnabled(duration > 0);
+        total.setText(formatPlayerTime(duration));
+        if (!seeking) {
+            int position = song == null ? 0 : Math.max(0, musicService.getCurrentPosition());
+            bar.setMax(duration);
+            bar.setProgress(Math.min(position, duration));
+            elapsed.setText(formatPlayerTime(position));
+        }
+    }
+
+    // Cancel obsolete requests when switching songs or closing the player.
+    private void cancelArtworkRequest() {
+        artworkGeneration++;
+        artworkKey = null;
+        if (artworkTask != null) {
+            artworkTask.cancel(true);
+            artworkTask = null;
+        }
+    }
+
+    private void updatePlayerArtwork(Song song) {
+        if (playerDialog == null || artworkExecutor.isShutdown()) return;
+        String key = song == null ? "" : song.getUri().toString();
+        if (key.equals(artworkKey)) return;
+        cancelArtworkRequest();
+        artworkKey = key;
+        final long generation = artworkGeneration;
+        final Dialog dialog = playerDialog;
+        ImageView image = dialog.findViewById(R.id.playerArtwork);
+        image.setImageTintList(android.content.res.ColorStateList.valueOf(
+                ContextCompat.getColor(this, R.color.text_primary)));
+        int padding = Math.round(85 * getResources().getDisplayMetrics().density);
+        image.setPadding(padding, padding, padding, padding);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setImageResource(android.R.drawable.ic_media_play);
+        if (song == null) return;
+
+        artworkTask = artworkExecutor.submit(() -> {
+            Bitmap bitmap = artworkManager.getArtwork(song);
+            if (Thread.currentThread().isInterrupted()) return;
+            playerHandler.post(() -> {
+                if (isDestroyed() || isFinishing() || generation != artworkGeneration
+                        || playerDialog != dialog || !dialog.isShowing()) return;
+                Song current = musicService == null ? null : musicService.getCurrentSong();
+                if (current == null || !key.equals(current.getUri().toString())) return;
+                if (bitmap != null) {
+                    image.setImageTintList(null);
+                    image.setPadding(0, 0, 0, 0);
+                    image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    image.setImageBitmap(bitmap);
+                }
+            });
+        });
+    }
+
+    private String formatPlayerTime(long milliseconds) {
+        long seconds = milliseconds / 1000;
+        return String.format(Locale.getDefault(), "%02d:%02d", seconds / 60, seconds % 60);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        serviceBound = bindService(new Intent(this, MusicService.class),
+                serviceConnection, Context.BIND_AUTO_CREATE);
+        playerHandler.removeCallbacks(playerTicker);
+        playerHandler.post(playerTicker);
+    }
+
+    @Override
+    protected void onStop() {
+        playerHandler.removeCallbacks(playerTicker);
+        if (serviceBound) {
+            unbindService(serviceConnection);
+            serviceBound = false;
+        }
+        musicService = null;
+        seeking = false;
+        cancelArtworkRequest();
+        super.onStop();
+    }
+
     @Override
     protected void onDestroy() {
-
-        if (musicPlayerManager != null) {
-
-            musicPlayerManager.release();
-        }
-
+        cancelArtworkRequest();
+        artworkExecutor.shutdownNow();
+        playerHandler.removeCallbacksAndMessages(null);
+        if (playerDialog != null) playerDialog.dismiss();
         super.onDestroy();
     }
 }
